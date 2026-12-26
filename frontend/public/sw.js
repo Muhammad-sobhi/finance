@@ -3,7 +3,7 @@
 // financial data is never stored here. Offline entries wait in the app's outbox (src/lib/offline.ts).
 const SHELL = 'dinar-shell-v2'
 const ASSETS = 'dinar-assets-v2'
-const PRECACHE = ['/', '/offline.html', '/icon-192.png', '/manifest.webmanifest', '/boot.js']
+const PRECACHE = ['/', '/offline.html', '/icon-192.png', '/badge-96.png', '/manifest.webmanifest', '/boot.js']
 const MAX_ASSETS = 150
 
 self.addEventListener('install', (e) => {
@@ -56,13 +56,22 @@ self.addEventListener('push', (event) => {
   let data = {}
   try { data = event.data ? event.data.json() : {} } catch { data = { title: event.data && event.data.text() } }
   const title = data.title || 'Dinar'
-  event.waitUntil(self.registration.showNotification(title, {
-    body: data.body || '',
-    icon: data.icon || '/icon-192.png',
-    badge: '/icon-192.png',
-    tag: data.tag,
-    data: data.data || {},
-  }))
+  const extra = data.data || {}
+  event.waitUntil(Promise.all([
+    self.registration.showNotification(title, {
+      body: data.body || '',
+      icon: data.icon || '/icon-192.png',
+      // Android's status bar keeps only the shape of this icon, so it is white on transparent.
+      badge: data.badge || '/badge-96.png',
+      lang: data.lang || '',
+      dir: data.dir || 'auto',
+      tag: data.tag,
+      renotify: !!data.tag, // a repeated alert (daily reminder) rings again instead of replacing silently
+      data: extra,
+    }),
+    // Unread count on the installed app's icon, where the phone supports it.
+    typeof extra.unread === 'number' && self.navigator.setAppBadge ? self.navigator.setAppBadge(extra.unread).catch(() => undefined) : undefined,
+  ]))
 })
 
 self.addEventListener('notificationclick', (event) => {
@@ -73,7 +82,7 @@ self.addEventListener('notificationclick', (event) => {
     for (const w of wins) {
       if (new URL(w.url).origin === self.location.origin) {
         await w.focus()
-        return w.navigate(url)
+        try { return await w.navigate(url) } catch { break } // a window this worker doesn't control yet
       }
     }
     return self.clients.openWindow(url)

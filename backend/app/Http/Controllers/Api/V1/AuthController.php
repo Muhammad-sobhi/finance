@@ -81,6 +81,7 @@ class AuthController extends Controller
                 // Choosing a password from an emailed link also proves the address (activates invites).
                 $user->forceFill(['password' => $password, 'remember_token' => null, 'email_verified_at' => $user->email_verified_at ?? now()])->save();
                 $user->tokens()->delete();
+                $user->pushSubscriptions()->delete();
                 $this->twoFactor->forgetDevices($user);
                 if (! $invite) {
                     $user->notify(new InfoAlert('password_reset', [], '/settings', always: true));
@@ -256,8 +257,11 @@ class AuthController extends Controller
         return response()->json(['revoked' => $this->revokeOthers($request)]);
     }
 
+    /** Signed-out devices must stop showing alerts too; the current one re-subscribes by itself (syncPush in the SPA). */
     private function revokeOthers(Request $request): int
     {
+        $request->user()->pushSubscriptions()->delete();
+
         return $request->user()->tokens()->whereKeyNot($request->user()->currentAccessToken()->id)->delete();
     }
 

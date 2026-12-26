@@ -14,6 +14,10 @@ return [
         'title' => 'Your password was changed',
         'body' => "The password of your account was just reset and every device was signed out. If this wasn't you, reset it again right away and turn on two-step verification.",
     ],
+    'push_test' => [
+        'title' => 'Notifications work',
+        'body' => 'This is how alerts from Dinar will reach this device.',
+    ],
     'budget_near' => [
         'title' => 'Budget almost used: :category',
         'body' => 'You have spent :spent of your :limit :currency budget for :category this month (:pct%).',

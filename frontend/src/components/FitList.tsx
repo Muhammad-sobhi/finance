@@ -27,7 +27,7 @@ export function FitList<T>({ items, renderItem, onMore, className = 'fit' }: Pro
     const lines = measureLines(el)
     const H = el.clientHeight
     if (!lines.length || lines[lines.length - 1].bottom <= H) { setShown(items.length); return }
-    const moreH = moreRef.current?.offsetHeight ?? 24
+    const moreH = Math.ceil(moreRef.current?.getBoundingClientRect().height ?? 24)
     let n = 0
     while (n < lines.length && lines[n].bottom + moreH <= H) n++
     setShown(lines[n - 1]?.last + 1 || 0)

@@ -16,8 +16,8 @@ export function listenForInstall() {
   window.addEventListener('appinstalled', () => { deferred = null; notify() })
 }
 
-const standalone = () => window.matchMedia?.('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
-const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+export const standalone = () => window.matchMedia?.('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
+export const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 
 /** `canInstall`: the browser offers an install prompt; `iosHint`: Safari needs Share → Add to Home Screen. */
 export function useInstall() {

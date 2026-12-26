@@ -3,11 +3,11 @@
 namespace App\Notifications;
 
 use App\Models\User;
+use App\Notifications\Concerns\PushesToDevices;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
-use NotificationChannels\WebPush\WebPushChannel;
 use NotificationChannels\WebPush\WebPushMessage;
 
 /**
@@ -16,7 +16,7 @@ use NotificationChannels\WebPush\WebPushMessage;
  */
 class InfoAlert extends Notification implements ShouldQueue
 {
-    use Queueable;
+    use PushesToDevices, Queueable;
 
     /** @param  array<string, string|int|float|array{ar: string, en: string}>  $params  arrays hold per-language values */
     public function __construct(public string $kind, public array $params, public string $path, public bool $always = false) {}
@@ -27,7 +27,7 @@ class InfoAlert extends Notification implements ShouldQueue
         return array_values(array_filter([
             'database',
             $user->email_alerts || $this->always ? 'mail' : null,
-            $user->pushSubscriptions()->exists() ? WebPushChannel::class : null,
+            $this->pushChannel($user),
         ]));
     }
 
@@ -55,12 +55,7 @@ class InfoAlert extends Notification implements ShouldQueue
 
     public function toWebPush(User $user, $notification): WebPushMessage
     {
-        return (new WebPushMessage)
-            ->title($this->line('title', $user->locale))
-            ->body($this->line('body', $user->locale))
-            ->icon('/icon-192.png')
-            ->tag("{$this->kind}-".md5(json_encode($this->params)))
-            ->data(['url' => $this->path]);
+        return $this->pushMessage($user, $this->line('title', $user->locale), $this->line('body', $user->locale), "{$this->kind}-".md5(json_encode($this->params)), $this->path);
     }
 
     private function line(string $part, string $locale): string

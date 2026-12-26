@@ -146,6 +146,7 @@ Route::prefix('v1')->group(function () {
         Route::get('push/key', [NotificationController::class, 'pushKey'])->name('push.key');
         Route::post('push/subscribe', [NotificationController::class, 'subscribe'])->name('push.subscribe');
         Route::post('push/unsubscribe', [NotificationController::class, 'unsubscribe'])->name('push.unsubscribe');
+        Route::post('push/test', [NotificationController::class, 'testPush'])->middleware('throttle:5,1')->name('push.test');
 
         Route::get('heir', [HeirController::class, 'show'])->name('heir.show');
         Route::patch('heir/settings', [HeirController::class, 'updateSettings'])->name('heir.settings');

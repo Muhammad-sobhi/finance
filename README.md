@@ -132,7 +132,7 @@ All under `/api/v1`, JSON, `Authorization: Bearer <token>` unless marked public.
 | CRUD | `/assets` | gold/silver valued from settings price × grams × karat/24 |
 | GET/PATCH | `/settings` | metal prices, alert days, email alerts, auto rates / metal prices; `POST /settings/metal-prices` (fetch now); `POST/PATCH/DELETE /exchange-rates` |
 | GET | `/notifications` | `GET /notifications/unread`, `POST /notifications/{id}/read`, `POST /notifications/read-all` |
-| GET/POST | `/push/key`, `/push/subscribe`, `/push/unsubscribe` | browser push for this device |
+| GET/POST | `/push/key`, `/push/subscribe`, `/push/unsubscribe`, `/push/test` | phone / browser push for this device |
 | GET | `/heir` | switch status, heirs, trusted contacts, requests |
 | PATCH/POST | `/heir/settings`, `/heir/check-in`, `/heir/revoke` | owner only |
 | CRUD | `/heirs` (+ `POST /heirs/{id}/invite`), `/trusted-contacts` | |
@@ -154,6 +154,14 @@ Heir (role `heir`) tokens get `403 {code: "read_only"}` on every non-GET request
 ## Production: Hostinger VPS (Ubuntu 24.04)
 
 HTTPS is required: browsers only allow service workers and web push on secure origins.
+
+**Notifications on phones** — the installed app offers them once in a bar on top; *Settings → Alerts on this device* turns them on or off and sends a test.
+
+- **Android** (Chrome, Edge, Samsung Internet, Firefox): works in the browser, better once installed.
+- **iPhone / iPad** (iOS 16.4+): only after *Share → Add to Home Screen*, opened from its icon. The app says so when opened in Safari.
+- Due alerts found overnight ring at 08:00 (`APP_TIMEZONE`); the in-app alert and email don't wait. Security, budget and heir notices ring right away.
+- Signing out unsubscribes the phone; signing out other devices or resetting the password unsubscribes all of them (the current one registers again).
+- A test that never arrives means the queue worker isn't running (`supervisorctl status`) or the `VAPID_*` keys are missing.
 
 ### Free trial on a server that already hosts other sites
 
@@ -288,7 +296,7 @@ Scheduled jobs (`php artisan schedule:list`):
 | --- | --- | --- |
 | `finance:watchdog` | every 5 min | scheduler + queue heartbeats; emails admins when a part stops (see *Monitoring*) |
 | `finance:backup` | 03:15 | encrypted backup of the database + receipts to the backups disk (see *Backups*) |
-| `finance:alerts` | hourly | due / overdue alerts (in-app now; email + push via the queue) |
+| `finance:alerts` | hourly | due / overdue alerts (in-app now; email + push via the queue, push not before 08:00) |
 | `finance:heir-check` | hourly | dead-man reminders/activation, confirmed requests whose window ended |
 | `finance:auto-pay` | 06:00 | pays due auto-pay bills/subscriptions and records auto-record income |
 | `finance:fetch-rates` | 07:00 | updates exchange rates for owners who enabled it |

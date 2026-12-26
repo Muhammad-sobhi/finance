@@ -11,7 +11,7 @@ import { useApi } from '../hooks/useApi'
 import { num, useForm } from '../hooks/useForm'
 import { useI18n } from '../i18n'
 import { ApiError, del, patch, post, put } from '../lib/api'
-import { disablePush, enablePush, pushState, type PushState } from '../lib/push'
+import { disablePush, enablePush, syncPush, usePush } from '../lib/push'
 import { useSession } from '../lib/session'
 import type { Settings as S } from '../lib/types'
 
@@ -135,7 +135,9 @@ function AccountRows() {
   const { t } = useI18n()
   const { user, readOnly, toast } = useSession()
   const [open, setOpen] = useState<'profile' | 'password' | 'activity' | null>(null)
-  const others = () => post<{ revoked: number }>('/auth/logout-others', {}).then((r) => toast(t('loggedOutOthers', { n: r.revoked }))).catch(() => toast(t('error')))
+  // Signing out other devices clears every push subscription on the server; this device registers again.
+  const resync = () => { if (user && !readOnly) syncPush(user.id) }
+  const others = () => post<{ revoked: number }>('/auth/logout-others', {}).then((r) => { resync(); toast(t('loggedOutOthers', { n: r.revoked })) }).catch(() => toast(t('error')))
   return (
     <>
       <div className="setting-row">
@@ -153,7 +155,7 @@ function AccountRows() {
       <TwoFactorRow />
       <AppLockRow />
       {open === 'profile' && <ProfileForm onClose={() => setOpen(null)} />}
-      {open === 'password' && <PasswordForm onClose={() => setOpen(null)} />}
+      {open === 'password' && <PasswordForm onClose={() => setOpen(null)} onChanged={resync} />}
       {open === 'activity' && <ActivityList onClose={() => setOpen(null)} />}
     </>
   )
@@ -177,10 +179,10 @@ function ProfileForm({ onClose }: { onClose: () => void }) {
   )
 }
 
-function PasswordForm({ onClose }: { onClose: () => void }) {
+function PasswordForm({ onClose, onChanged }: { onClose: () => void; onChanged: () => void }) {
   const { t } = useI18n()
   const { toast } = useSession()
-  const form = useForm({ current_password: '', password: '', password_confirmation: '' }, () => { toast(t('passwordChanged')); onClose() })
+  const form = useForm({ current_password: '', password: '', password_confirmation: '' }, () => { onChanged(); toast(t('passwordChanged')); onClose() })
   const submit = () => form.run(() => put('/auth/password', form.f))
   return (
     <FormModal title={t('changePassword')} errors={form.errors} busy={form.busy} onClose={onClose} onSubmit={submit} fields={[
@@ -191,26 +193,36 @@ function PasswordForm({ onClose }: { onClose: () => void }) {
   )
 }
 
-/** Browser push for this device: enable / disable, or explain why it can't. */
+/** Phone / browser push for this device: turn on or off, try it, or say why it can't work here. */
 function PushRow() {
   const { t } = useI18n()
-  const { readOnly, toast } = useSession()
-  const [state, setState] = useState<PushState | null>(null)
-  useEffect(() => { pushState().then(setState) }, [])
-  const act = async () => {
+  const { user, readOnly, toast } = useSession()
+  const state = usePush()
+  const [busy, setBusy] = useState(false)
+  const run = async (fn: () => Promise<unknown>, done?: string) => {
+    setBusy(true)
     try {
-      setState(state === 'on' ? await disablePush() : await enablePush())
+      await fn()
+      if (done) toast(done)
     } catch {
       toast(t('error'))
+    } finally {
+      setBusy(false)
     }
   }
-  const label = state === 'unsupported' ? t('pushNo') : state === 'denied' ? t('pushDenied') : state === 'on' ? t('pushOk') : t('notifications')
+  if (!user || readOnly) return null
+  const why = state === 'unsupported' ? t('pushNo') : state === 'install' ? t('pushInstall') : state === 'denied' ? t('pushDenied') : null
+  if (why) return <div className="setting-row"><span className="wrap">{why}</span></div>
   return (
     <div className="setting-row">
-      <span>{label}</span>
-      {!readOnly && (state === 'on' || state === 'off') && (
-        <button type="button" className={`btn sm${state === 'on' ? ' ghost' : ''}`} onClick={act}>{state === 'on' ? t('pushOff') : t('pushOn')}</button>
+      <span>{t(state === 'on' ? 'pushOk' : 'deviceAlerts')}</span>
+      {state === 'on' && (
+        <span className="row-ctl">
+          <button type="button" className="btn sm ghost" disabled={busy} onClick={() => run(() => post('/push/test', {}), t('pushTestSent'))}>{t('pushTest')}</button>
+          <button type="button" className="btn sm ghost" disabled={busy} onClick={() => run(disablePush)}>{t('pushOff')}</button>
+        </span>
       )}
+      {state === 'off' && <button type="button" className="btn sm" disabled={busy} onClick={() => run(() => enablePush(user.id))}>{t('pushEnable')}</button>}
     </div>
   )
 }

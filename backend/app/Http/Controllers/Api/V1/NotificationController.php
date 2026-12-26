@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Notifications\PushTest;
 use App\Services\PushEndpoints;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -69,5 +70,17 @@ class NotificationController extends Controller
         $request->user()->deletePushSubscription($data['endpoint']);
 
         return response()->json(['ok' => true]);
+    }
+
+    /** Send a sample push to this user's devices, so they can see alerts really arrive. */
+    public function testPush(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user->pushSubscriptions()->exists()) {
+            return response()->json(['message' => 'No device is subscribed.', 'code' => 'no_device'], 409);
+        }
+        $user->notify(new PushTest);
+
+        return response()->json(['ok' => true], 202);
     }
 }

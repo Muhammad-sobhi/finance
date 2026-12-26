@@ -6,11 +6,16 @@ use App\Models\Account;
 use App\Models\Bill;
 use App\Models\User;
 use App\Notifications\DueAlert;
+use App\Notifications\HeirMail;
+use App\Notifications\InfoAlert;
+use App\Notifications\PushTest;
 use App\Services\AlertScanner;
+use App\Services\DueItem;
 use App\Services\RecurringService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Password;
 use Laravel\Sanctum\Sanctum;
 use NotificationChannels\WebPush\WebPushChannel;
 use Tests\TestCase;
@@ -141,11 +146,14 @@ class AlertTest extends TestCase
         $this->postJson('/api/v1/push/subscribe', ['endpoint' => 'http://insecure.example.com', 'keys' => ['p256dh' => 'p', 'auth' => 'a']])->assertJsonValidationErrors('endpoint');
         // The server POSTs to the endpoint, so only real push services are accepted (no SSRF).
         foreach (['https://169.254.169.254/latest/meta-data', 'https://localhost/x', 'https://fcm.googleapis.com.evil.com/x',
-            'https://evilpush.services.mozilla.com.attacker.io/x', 'https://fcm.googleapis.com:8443/x'] as $bad) {
+            'https://www.google.com/x', 'https://evilpush.services.mozilla.com.attacker.io/x', 'https://fcm.googleapis.com:8443/x'] as $bad) {
             $this->postJson('/api/v1/push/subscribe', ['endpoint' => $bad, 'keys' => ['p256dh' => 'p', 'auth' => 'a']])->assertJsonValidationErrors('endpoint');
         }
         $this->postJson('/api/v1/push/subscribe', ['endpoint' => 'https://updates.push.services.mozilla.com/wpush/v2/abc', 'keys' => ['p256dh' => 'p', 'auth' => 'a']])->assertCreated();
         $this->owner->deletePushSubscription('https://updates.push.services.mozilla.com/wpush/v2/abc');
+
+        $this->postJson('/api/v1/push/subscribe', ['endpoint' => 'https://jmt17.google.com/fcm/send/abc', 'keys' => ['p256dh' => 'p', 'auth' => 'a']])->assertCreated();
+        $this->owner->deletePushSubscription('https://jmt17.google.com/fcm/send/abc');
 
         // One saved before the check existed is never pushed to.
         $this->owner->updatePushSubscription('https://10.0.0.5/internal', 'k', 'a');
@@ -154,6 +162,81 @@ class AlertTest extends TestCase
         $this->assertSame(1, $this->owner->pushSubscriptions()->count());
         $this->postJson('/api/v1/push/unsubscribe', ['endpoint' => $sub['endpoint']])->assertOk();
         $this->assertSame(0, $this->owner->pushSubscriptions()->count());
+    }
+
+    private function dueAlert(): DueAlert
+    {
+        return new DueAlert(new DueItem($this->owner->id, 'bill', 7, 'الكهرباء', CarbonImmutable::parse('2026-10-20'), 640, 'EGP', null, '/bills'), 'before', 3);
+    }
+
+    public function test_push_message_is_ready_for_phones(): void
+    {
+        $this->owner->update(['locale' => 'ar']);
+        $this->bill();
+        $this->scan('2026-10-17');
+
+        $message = $this->dueAlert()->toWebPush($this->owner, null);
+        $payload = $message->toArray();
+        $this->assertSame('rtl', $payload['dir']);
+        $this->assertSame('ar', $payload['lang']);
+        $this->assertSame('/badge-96.png', $payload['badge']);
+        $this->assertSame(['url' => '/bills', 'unread' => 1], $payload['data']);
+        $this->assertSame('high', $message->getOptions()['urgency']);
+    }
+
+    public function test_push_waits_for_the_morning_but_nothing_else_does(): void
+    {
+        $this->travelTo('2026-10-17 00:05');
+        $delay = $this->dueAlert()->withDelay($this->owner);
+        $this->assertSame([WebPushChannel::class], array_keys($delay));
+        $this->assertSame('2026-10-17 08:00', $delay[WebPushChannel::class]->format('Y-m-d H:i'));
+
+        $this->travelTo('2026-10-17 08:00');
+        $this->assertSame([], $this->dueAlert()->withDelay($this->owner));
+    }
+
+    public function test_heir_warnings_reach_the_owners_phone_but_not_heirs(): void
+    {
+        $this->owner->updatePushSubscription('https://push.example.com/abc', 'key', 'auth');
+        $warning = new HeirMail('warning', ['days' => 60, 'grace' => 7], 'https://dinar.test/link?to=secret', ['en'], inApp: true);
+        $this->assertSame(['mail', 'database', WebPushChannel::class], $warning->via($this->owner));
+        $payload = $warning->toWebPush($this->owner, null)->toArray();
+        $this->assertSame('/heir', $payload['data']['url']);
+        $this->assertStringNotContainsString('secret', json_encode($payload));
+
+        $toHeir = new HeirMail('granted', ['owner' => 'Me'], 'https://dinar.test/x', ['ar', 'en']);
+        $this->assertSame(['mail'], $toHeir->via(Notification::route('mail', 'heir@example.com')));
+    }
+
+    public function test_send_a_test_push(): void
+    {
+        Notification::fake();
+        Sanctum::actingAs($this->owner);
+        $this->postJson('/api/v1/push/test')->assertStatus(409)->assertJsonPath('code', 'no_device');
+        Notification::assertNothingSent();
+
+        $this->owner->updatePushSubscription('https://push.example.com/abc', 'key', 'auth');
+        $this->postJson('/api/v1/push/test')->assertStatus(202);
+        Notification::assertSentTo($this->owner, PushTest::class, fn ($n, $channels) => $channels === [WebPushChannel::class]);
+        Notification::assertNotSentTo($this->owner, InfoAlert::class);
+    }
+
+    public function test_signed_out_devices_stop_getting_push(): void
+    {
+        $other = User::factory()->create();
+        $other->updatePushSubscription('https://push.example.com/other', 'key', 'auth');
+        $token = $this->owner->createToken('phone')->plainTextToken;
+
+        $this->owner->updatePushSubscription('https://push.example.com/abc', 'key', 'auth');
+        $this->withToken($token)->postJson('/api/v1/auth/logout-others')->assertOk();
+        $this->assertSame(0, $this->owner->pushSubscriptions()->count());
+
+        $this->owner->updatePushSubscription('https://push.example.com/abc', 'key', 'auth');
+        $reset = Password::broker('users')->createToken($this->owner);
+        $this->postJson('/api/v1/auth/reset-password', ['token' => $reset, 'email' => $this->owner->email, 'password' => 'brand-new-pass-1', 'password_confirmation' => 'brand-new-pass-1'])->assertOk();
+        $this->assertSame(0, $this->owner->pushSubscriptions()->count());
+
+        $this->assertSame(1, $other->pushSubscriptions()->count());
     }
 
     public function test_command_runs(): void

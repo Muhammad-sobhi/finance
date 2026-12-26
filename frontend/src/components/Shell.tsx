@@ -11,6 +11,7 @@ import { FormModal } from './Modal'
 import { useForm } from '../hooks/useForm'
 import { Icon } from './Icon'
 import { OfflineBar } from './OfflineBar'
+import { PushPrompt } from './PushPrompt'
 import { QuickAdd } from './QuickAdd'
 import { TransactionForm } from './TransactionForm'
 
@@ -125,6 +126,7 @@ export function Shell() {
             </button>
           </div>
         </header>
+        {!readOnly && loc.pathname !== '/settings' && <PushPrompt />}
         <section className="view">
           {/* Pages load on first visit; the shell stays put meanwhile. */}
           <Suspense fallback={<div className="empty">{t('loading')}</div>}>

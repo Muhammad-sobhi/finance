@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { NavLink } from 'react-router-dom'
 import { useI18n } from '../i18n'
 import { api } from '../lib/api'
+import { setAppBadge } from '../lib/push'
 import { useSession } from '../lib/session'
 import { Icon } from './Icon'
 
@@ -20,7 +21,7 @@ export function Bell() {
   }, [])
 
   useEffect(() => {
-    api<{ unread: number }>('/notifications/unread').then((r) => setUnread(r.unread)).catch(() => undefined)
+    api<{ unread: number }>('/notifications/unread').then((r) => { setUnread(r.unread); setAppBadge(r.unread) }).catch(() => undefined)
   }, [revision, tick])
 
   return (

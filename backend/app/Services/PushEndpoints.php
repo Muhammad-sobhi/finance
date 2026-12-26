@@ -8,8 +8,8 @@ namespace App\Services;
  */
 class PushEndpoints
 {
-    /** Web push services of Chrome/Edge (FCM), Firefox, Windows and Safari. A leading dot matches subdomains. */
-    private const HOSTS = ['fcm.googleapis.com', 'android.googleapis.com', '.push.services.mozilla.com',
+    /** Web push services of Chrome/Edge (FCM, and the Google host newer Chrome builds hand out), Firefox, Windows and Safari. A leading dot matches subdomains. */
+    private const HOSTS = ['fcm.googleapis.com', 'android.googleapis.com', 'jmt17.google.com', '.push.services.mozilla.com',
         '.notify.windows.com', 'web.push.apple.com'];
 
     public static function allowed(string $endpoint): bool

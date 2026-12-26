@@ -3,6 +3,7 @@ import { api, ApiError, patch, post, token, UNAUTHORIZED_EVENT } from './api'
 import { I18nCtx, makeI18n, type Lang } from '../i18n'
 import { appLock } from './appLock'
 import { isNetworkError, offlineCache } from './offline'
+import { pausePush, syncPush } from './push'
 import type { ListMode, Theme, User } from './types'
 
 const THEME_COLORS: Record<Theme, string> = { ledger: '#f4efe3', swiss: '#ffffff', geo: '#1e3a5f', vault: '#1c1b19' }
@@ -105,6 +106,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauth)
   }, [])
 
+  const pushUser = user && !user.read_only ? user.id : null
+  useEffect(() => { if (pushUser) syncPush(pushUser) }, [pushUser])
+
   useEffect(() => {
     const h = document.documentElement
     h.dataset.theme = theme
@@ -147,6 +151,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     },
     reloadUser: async () => { applyUser(await api<User>('/auth/me')) },
     logout: async () => {
+      await pausePush()
       await post('/auth/logout', {}).catch(() => undefined)
       token.set(null)
       savedUser.clear()

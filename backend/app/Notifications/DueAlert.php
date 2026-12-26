@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Models\User;
+use App\Notifications\Concerns\PushesToDevices;
 use App\Services\DueItem;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -13,7 +14,10 @@ use NotificationChannels\WebPush\WebPushMessage;
 
 class DueAlert extends Notification implements ShouldQueue
 {
-    use Queueable;
+    use PushesToDevices, Queueable;
+
+    /** Due dates turn at midnight; the phone shouldn't ring before this hour. */
+    private const PUSH_FROM_HOUR = 8;
 
     public function __construct(public DueItem $item, public string $stage, public int $days) {}
 
@@ -23,7 +27,7 @@ class DueAlert extends Notification implements ShouldQueue
         return array_values(array_filter([
             'database',
             $user->email_alerts ? 'mail' : null,
-            $user->pushSubscriptions()->exists() ? WebPushChannel::class : null,
+            $this->pushChannel($user),
         ]));
     }
 
@@ -31,6 +35,14 @@ class DueAlert extends Notification implements ShouldQueue
     public function viaConnections(): array
     {
         return ['database' => 'sync'];
+    }
+
+    /** Only push waits for the morning; the in-app alert and email go out right away. */
+    public function withDelay(User $user): array
+    {
+        $now = now();
+
+        return $now->hour < self::PUSH_FROM_HOUR ? [WebPushChannel::class => $now->setTime(self::PUSH_FROM_HOUR, 0)] : [];
     }
 
     public function toArray(User $user): array
@@ -54,12 +66,7 @@ class DueAlert extends Notification implements ShouldQueue
 
     public function toWebPush(User $user, $notification): WebPushMessage
     {
-        return (new WebPushMessage)
-            ->title($this->title($user))
-            ->body($this->body($user))
-            ->icon('/icon-192.png')
-            ->tag("{$this->item->kind}-{$this->item->id}-{$this->stage}")
-            ->data(['url' => $this->item->path]);
+        return $this->pushMessage($user, $this->title($user), $this->body($user), "{$this->item->kind}-{$this->item->id}-{$this->stage}", $this->item->path);
     }
 
     private function title(User $user): string
